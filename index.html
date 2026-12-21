@@ -375,8 +375,9 @@
   /* ending */
   #ending{position:fixed;inset:0;z-index:60;display:none;pointer-events:none}
   #ending.show{display:block}
-  #swingSil{position:absolute;top:-4%;left:0;width:min(34vw,190px);color:#05050f;opacity:0;
-    filter:drop-shadow(3px 0 0 rgba(255,46,77,.8)) drop-shadow(-3px 0 0 rgba(37,216,255,.8))}
+  #swingSil{position:absolute;top:-6%;left:0;width:min(42vw,248px);opacity:0;
+    filter:drop-shadow(2.5px 0 0 rgba(255,46,77,.55)) drop-shadow(-2.5px 0 0 rgba(37,216,255,.55))}
+  #swingSil img{display:block;width:100%;height:auto}
   #ending.play #swingSil{animation:swingAcross 3.4s cubic-bezier(.45,.05,.55,.95) forwards}
   @keyframes swingAcross{0%{opacity:0;transform:translate(-30vw,0) rotate(14deg)}
     12%{opacity:1}50%{transform:translate(38vw,16vh) rotate(-6deg)}
@@ -671,12 +672,359 @@ $("emblemWrap").insertAdjacentHTML("beforeend",
 $("deskWallEmblem").innerHTML = emblemSVG("");
 $("bcEmblem").innerHTML = emblemSVG("");
 document.querySelectorAll("[data-emblem]").forEach(function(el){ el.innerHTML=emblemSVG(""); });
-$("swingSil").innerHTML =
-  '<svg viewBox="0 0 100 130" aria-hidden="true">'+
-  '<line x1="86" y1="0" x2="58" y2="52" stroke="currentColor" stroke-width="2.4"/>'+
-  '<circle cx="52" cy="58" r="8" fill="currentColor"/>'+
-  '<path d="M52 64 C44 76 38 84 26 90 L20 104 L30 108 L40 96 C46 92 50 88 54 84 C60 92 68 98 78 100 L84 88 L72 82 C64 78 58 70 56 62 Z" fill="currentColor"/>'+
-  '<path d="M54 66 C64 60 74 54 86 50 L88 40 L76 44 C66 48 58 54 52 60 Z" fill="currentColor"/></svg>';
+/* HERO-START */
+/* ---------- the hero outside the window: articulated figure, redrawn
+   every frame. FK skeleton with tapered muscle limbs, suit color-blocking
+   (red mask/torso/arms/boots, blue legs/sides), printed web pattern,
+   chest emblem, white eye lenses, rim light and afterimages. One renderer
+   drives the window swing-by and the ending swing-out, so he reads as the
+   same character in both places. Angles: 0 = straight down, + = forward
+   (he travels toward +x), PI = straight up. */
+var HERO_INK="#0a0a1e", HERO_RED="#e81f3e", HERO_RED_D="#a3122c",
+    HERO_BLUE="#1d3fae", HERO_BLUE_D="#12266e",
+    HERO_RIM_C="rgba(94,225,255,.55)", HERO_RIM_M="rgba(255,79,216,.36)";
+function heroDir(a){return [Math.sin(a),Math.cos(a)];}
+function heroUp(a){return [Math.sin(a),-Math.cos(a)];}
+function heroSkeleton(p){
+  var up=heroUp(p.lean), perp=[Math.cos(p.lean),Math.sin(p.lean)];
+  var chest=[up[0]*56,up[1]*56];
+  var neck=[chest[0]+up[0]*15,chest[1]+up[1]*15];
+  var headA=p.lean+p.head, hu=heroUp(headA);
+  var head=[neck[0]+hu[0]*23,neck[1]+hu[1]*23];
+  function arm(side,sh,el){
+    var s=[neck[0]+perp[0]*13.5*side-up[0]*3,neck[1]+perp[1]*13.5*side-up[1]*3+(side<0?3.5:0)];
+    var d1=heroDir(sh), e=[s[0]+d1[0]*43,s[1]+d1[1]*43];
+    var d2=heroDir(sh+el), w=[e[0]+d2[0]*39,e[1]+d2[1]*39];
+    return {s:s,e:e,w:w,fa:sh+el};
+  }
+  function leg(side,hip,knee,ank){
+    var h=[perp[0]*8.5*side,perp[1]*8.5*side+(side<0?2.5:0)];
+    var d1=heroDir(hip), k=[h[0]+d1[0]*55,h[1]+d1[1]*55];
+    var d2=heroDir(hip+knee), a=[k[0]+d2[0]*53,k[1]+d2[1]*53];
+    var d3=heroDir(hip+knee+ank), toe=[a[0]+d3[0]*22,a[1]+d3[1]*22];
+    return {h:h,k:k,a:a,toe:toe};
+  }
+  return {pelvis:[0,0],chest:chest,neck:neck,head:head,headA:headA,perp:perp,up:up,
+    armA:arm(1,p.armA[0],p.armA[1]), armB:arm(-1,p.armB[0],p.armB[1]),
+    legA:leg(1,p.legA[0],p.legA[1],p.legA[2]), legB:leg(-1,p.legB[0],p.legB[1],p.legB[2])};
+}
+/* pose keyframes across one swing: shoot -> drop -> bottom -> rise/tuck
+   -> release & hand-switch -> caught on the new web */
+var HERO_KEYS=[
+ {t:0,   lean:-0.40,head:0.30,armA:[2.66,-0.42],armB:[-0.80,0.55], legA:[0.62,-1.20,0.55],legB:[-0.78,-0.28,0.10]},
+ {t:0.20,lean:-0.14,head:0.20,armA:[2.96,-0.10],armB:[-1.08,0.38], legA:[0.18,-0.55,0.25],legB:[-0.58,-0.72,0.35]},
+ {t:0.46,lean:0.26, head:0.06,armA:[2.84,0.14], armB:[-1.38,0.22], legA:[0.88,-0.34,0.05],legB:[-0.34,-1.28,0.55]},
+ {t:0.70,lean:0.36, head:-0.04,armA:[2.42,0.34],armB:[0.85,-0.95], legA:[0.98,-1.52,0.65],legB:[0.28,-1.72,0.75]},
+ {t:0.88,lean:0.06, head:0.12,armA:[1.45,-0.75],armB:[2.78,-0.28], legA:[-0.52,-0.92,0.40],legB:[0.82,-0.52,0.15]},
+ {t:1,   lean:-0.32,head:0.26,armA:[-0.72,0.62],armB:[2.92,-0.08], legA:[-0.86,-0.32,0.08],legB:[0.64,-1.14,0.50]}
+];
+function heroPoseAt(t){
+  t=clamp(t,0,1);
+  var i=0; while(i<HERO_KEYS.length-2&&t>HERO_KEYS[i+1].t) i++;
+  var A=HERO_KEYS[i], B=HERO_KEYS[i+1];
+  var k=clamp((t-A.t)/Math.max(0.0001,B.t-A.t),0,1);
+  k=k*k*(3-2*k);
+  function mix(a,b){return lerp(a,b,k);}
+  function mixA(a,b){return a.map(function(v,j){return lerp(v,b[j],k);});}
+  return {lean:mix(A.lean,B.lean),head:mix(A.head,B.head),
+    armA:mixA(A.armA,B.armA),armB:mixA(A.armB,B.armB),
+    legA:mixA(A.legA,B.legA),legB:mixA(A.legB,B.legB)};
+}
+function heroMid(a,b,f){return [lerp(a[0],b[0],f==null?0.5:f),lerp(a[1],b[1],f==null?0.5:f)];}
+/* tapered muscle limb: ink underlay, suit color, shade + rim-light strokes */
+function heroLimb(ctx,pts,widths,fill,shade,rim,sil){
+  function stroke(extra,col,off){
+    if(!col) return;
+    ctx.strokeStyle=col; ctx.lineCap="round"; ctx.lineJoin="round";
+    for(var i=0;i<pts.length-1;i++){
+      var a=pts[i],b=pts[i+1],dx=b[0]-a[0],dy=b[1]-a[1];
+      var len=Math.hypot(dx,dy)||1,nx=-dy/len*(off||0),ny=dx/len*(off||0);
+      for(var s2=0;s2<7;s2++){
+        var t0=s2/7,t1=(s2+1)/7;
+        ctx.lineWidth=Math.max(0.6,lerp(widths[i],widths[i+1],(t0+t1)/2)+extra);
+        ctx.beginPath();
+        ctx.moveTo(a[0]+dx*t0+nx,a[1]+dy*t0+ny);
+        ctx.lineTo(a[0]+dx*t1+nx,a[1]+dy*t1+ny);
+        ctx.stroke();
+      }
+    }
+  }
+  if(sil){ stroke(4,sil,0); return; }
+  stroke(4.6,HERO_INK,0);
+  stroke(0,fill,0);
+  stroke(-widths[0]*0.52,shade,widths[0]*0.26);
+  stroke(-widths[0]*0.76,rim,-widths[0]*0.40);
+}
+function heroWebPrint(ctx,cx,cy,r,alpha){
+  /* printed web pattern: concentric arcs + radial threads, clipped by caller */
+  ctx.strokeStyle="rgba(10,10,30,"+alpha+")"; ctx.lineWidth=1.3;
+  for(var i=1;i<=4;i++){ ctx.beginPath(); ctx.arc(cx,cy,r*i/4,0,7); ctx.stroke(); }
+  for(var j=0;j<10;j++){
+    var a=j/10*Math.PI*2;
+    ctx.beginPath(); ctx.moveTo(cx,cy);
+    ctx.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r); ctx.stroke();
+  }
+}
+function heroHand(ctx,wrist,angle,kind,fill,sil){
+  var d=heroDir(angle), perp=[d[1],-d[0]];
+  var palm=[wrist[0]+d[0]*6.5,wrist[1]+d[1]*6.5];
+  function finger(base,ang,len,w){
+    var fd=heroDir(ang), tip=[base[0]+fd[0]*len,base[1]+fd[1]*len];
+    var mid=[base[0]+fd[0]*len*0.55+perp[0]*1.2,base[1]+fd[1]*len*0.55+perp[1]*1.2];
+    heroLimb(ctx,[base,mid,tip],[w,w*0.85,w*0.5],fill,null,null,sil);
+  }
+  if(kind==="grip"){
+    /* fist clamped around the web strand */
+    ctx.fillStyle=sil||fill; ctx.strokeStyle=sil||HERO_INK; ctx.lineWidth=3.4;
+    ctx.beginPath(); ctx.ellipse(palm[0],palm[1],8.6,7.6,angle,0,7); ctx.fill(); ctx.stroke();
+    if(!sil){
+      ctx.strokeStyle="rgba(10,10,30,.55)"; ctx.lineWidth=1.4;
+      for(var i=-1;i<=1;i++){
+        ctx.beginPath();
+        ctx.arc(palm[0]+perp[0]*i*3.4,palm[1]+perp[1]*i*3.4,4.6,angle-0.4,angle+2.2);
+        ctx.stroke();
+      }
+    }
+    finger([palm[0]-perp[0]*6,palm[1]-perp[1]*6],angle+2.5,9,4.6); /* thumb hook */
+  }else if(kind==="thwip"){
+    /* shooter gesture: middle+ring folded to palm, index+pinky+thumb out */
+    ctx.fillStyle=sil||fill; ctx.strokeStyle=sil||HERO_INK; ctx.lineWidth=3.4;
+    ctx.beginPath(); ctx.ellipse(palm[0],palm[1],8,7.2,angle,0,7); ctx.fill(); ctx.stroke();
+    finger([palm[0]+perp[0]*4.5,palm[1]+perp[1]*4.5],angle+0.42,13,4.4);
+    finger([palm[0]-perp[0]*4.5,palm[1]-perp[1]*4.5],angle-0.5,11,4.2);
+    finger([palm[0]+perp[0]*6.5,palm[1]+perp[1]*6.5],angle+1.25,9.5,4.6);
+    if(!sil){ /* folded fingers pressed to the shooter pad */
+      ctx.fillStyle=HERO_RED_D;
+      ctx.beginPath(); ctx.ellipse(palm[0]+d[0]*4,palm[1]+d[1]*4,4.6,3.6,angle,0,7); ctx.fill();
+      ctx.fillStyle="#ffd23f";
+      ctx.beginPath(); ctx.arc(palm[0]+d[0]*6.5,palm[1]+d[1]*6.5,1.9,0,7); ctx.fill();
+    }
+  }else{ /* open hand, fingers splayed against the wind */
+    ctx.fillStyle=sil||fill; ctx.strokeStyle=sil||HERO_INK; ctx.lineWidth=3.4;
+    ctx.beginPath(); ctx.ellipse(palm[0],palm[1],7.6,6.8,angle,0,7); ctx.fill(); ctx.stroke();
+    var spreads=[-0.55,-0.2,0.14,0.48];
+    for(var f=0;f<4;f++){
+      finger([palm[0]+perp[0]*(f-1.5)*3.4+d[0]*4,palm[1]+perp[1]*(f-1.5)*3.4+d[1]*4],
+        angle+spreads[f],12.5-Math.abs(f-1.5)*1.6,4.1);
+    }
+    finger([palm[0]+perp[0]*6,palm[1]+perp[1]*6],angle+1.15,9,4.5);
+  }
+  return palm;
+}
+function heroTorso(ctx,sk,sil){
+  var P=sk.pelvis,C=sk.chest,N=sk.neck,perp=sk.perp,up=sk.up;
+  function pt(base,side,along){
+    return [base[0]+perp[0]*side+up[0]*along,base[1]+perp[1]*side+up[1]*along];
+  }
+  var shF=pt(N,17.5,-3),shB=pt(N,-16.5,-3),chF=pt(C,21,1),chB=pt(C,-20,1),
+      waF=pt(P,13.5,27),waB=pt(P,-13.5,27),hipF=pt(P,15.5,-3),hipB=pt(P,-15.5,-3),
+      bot=pt(P,0,-12.5),neckC=pt(N,0,2);
+  var body=new Path2D();
+  body.moveTo(shB[0],shB[1]);
+  body.quadraticCurveTo(neckC[0],neckC[1]-3,shF[0],shF[1]);
+  body.quadraticCurveTo(chF[0]+perp[0]*2,chF[1]+perp[1]*2,waF[0],waF[1]);
+  body.quadraticCurveTo(hipF[0],hipF[1],bot[0],bot[1]);
+  body.quadraticCurveTo(hipB[0],hipB[1],waB[0],waB[1]);
+  body.quadraticCurveTo(chB[0]-perp[0]*2,chB[1]-perp[1]*2,shB[0],shB[1]);
+  if(sil){ ctx.fillStyle=sil; ctx.strokeStyle=sil; ctx.lineWidth=4.6;
+    ctx.lineJoin="round"; ctx.fill(body); ctx.stroke(body); return; }
+  ctx.fillStyle=HERO_BLUE; ctx.fill(body);
+  /* red chest/abdomen panel, blue sides — the classic color split */
+  var panF1=pt(N,10.5,-4),panB1=pt(N,-10,-4),panF2=pt(C,12.5,0),panB2=pt(C,-12,0),
+      panF3=pt(P,8.5,26),panB3=pt(P,-8.5,26),panBot=pt(P,0,17);
+  var panel=new Path2D();
+  panel.moveTo(panB1[0],panB1[1]);
+  panel.quadraticCurveTo(neckC[0],neckC[1]-4,panF1[0],panF1[1]);
+  panel.quadraticCurveTo(panF2[0],panF2[1],panF3[0],panF3[1]);
+  panel.quadraticCurveTo(panBot[0],panBot[1],panB3[0],panB3[1]);
+  panel.quadraticCurveTo(panB2[0],panB2[1],panB1[0],panB1[1]);
+  ctx.fillStyle=HERO_RED; ctx.fill(panel);
+  ctx.save(); ctx.clip(panel);
+  var pc=pt(C,0,6); heroWebPrint(ctx,pc[0],pc[1],52,0.34);
+  /* pec + ab shading */
+  ctx.strokeStyle="rgba(10,10,30,.4)"; ctx.lineWidth=1.6;
+  [pt(C,0,-6),pt(P,0,34),pt(P,0,24)].forEach(function(m){
+    ctx.beginPath();
+    ctx.moveTo(m[0]-perp[0]*9,m[1]-perp[1]*9);
+    ctx.quadraticCurveTo(m[0],m[1]+3.5,m[0]+perp[0]*9,m[1]+perp[1]*9);
+    ctx.stroke();
+  });
+  ctx.restore();
+  /* halftone print dots down the blue shadow side */
+  ctx.save(); ctx.clip(body);
+  ctx.fillStyle="rgba(6,8,34,.5)";
+  for(var r=0;r<9;r++)for(var c=0;c<3;c++){
+    var dp=pt(P,-15.5+c*4.6+(r%2)*2.2,2+r*7.4);
+    ctx.beginPath(); ctx.arc(dp[0],dp[1],1.35,0,7); ctx.fill();
+  }
+  /* rim light along the back edge, moonlight cyan */
+  ctx.strokeStyle=HERO_RIM_C; ctx.lineWidth=2.6; ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(shB[0]+perp[0]*1.6,shB[1]+perp[1]*1.6);
+  ctx.quadraticCurveTo(chB[0]+perp[0]*2.4,chB[1]+perp[1]*2.4,waB[0]+perp[0]*1.8,waB[1]+perp[1]*1.8);
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle=HERO_INK; ctx.lineWidth=4.2; ctx.lineJoin="round"; ctx.stroke(body);
+  /* red belt line where torso meets the blue legs */
+  ctx.strokeStyle=HERO_RED; ctx.lineWidth=4.6; ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(waB[0],waB[1]+2);
+  ctx.quadraticCurveTo(pt(P,0,21)[0],pt(P,0,21)[1],waF[0],waF[1]+2);
+  ctx.stroke();
+  /* chest emblem: the same spider geometry as the loading mark */
+  var ec=pt(C,0.5,3), es=0.30;
+  ctx.save(); ctx.translate(ec[0],ec[1]); ctx.rotate(Math.atan2(up[0],-up[1]));
+  ctx.scale(es,es); ctx.translate(-50,-56);
+  ctx.fillStyle=HERO_INK;
+  SPIDER_LEGS.forEach(function(leg){
+    var poly=legPoly(leg);
+    ctx.beginPath();
+    poly.forEach(function(q,i){ i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); });
+    ctx.closePath(); ctx.fill();
+  });
+  ctx.fill(new Path2D(spiderBodyPath()));
+  ctx.restore();
+}
+function heroHead(ctx,sk,sil){
+  var H=sk.head, a=sk.headA;
+  ctx.save(); ctx.translate(H[0],H[1]); ctx.rotate(a*0.72);
+  var mask=new Path2D();
+  mask.ellipse(0,0,17,20.8,0,0,7);
+  if(sil){ ctx.fillStyle=sil; ctx.strokeStyle=sil; ctx.lineWidth=4.6;
+    ctx.fill(mask); ctx.stroke(mask); ctx.restore(); return; }
+  ctx.fillStyle=HERO_RED; ctx.fill(mask);
+  ctx.save(); ctx.clip(mask);
+  heroWebPrint(ctx,2,-3,34,0.36);
+  /* jaw shade + crown rim */
+  ctx.fillStyle="rgba(120,8,34,.5)";
+  ctx.beginPath(); ctx.ellipse(-3,15,15,9,0.25,0,7); ctx.fill();
+  ctx.strokeStyle=HERO_RIM_C; ctx.lineWidth=2.6; ctx.lineCap="round";
+  ctx.beginPath(); ctx.ellipse(0,0,14.6,18.4,0,Math.PI*0.95,Math.PI*1.62); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle=HERO_INK; ctx.lineWidth=4; ctx.stroke(mask);
+  /* white eye lenses, angular, black-rimmed; near eye larger (3/4 turn) */
+  function eye(cx,cy,w,h,tilt){
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(tilt);
+    var lens=new Path2D();
+    lens.moveTo(-w,1.5);
+    lens.quadraticCurveTo(-w*0.35,-h,w*0.55,-h*0.82);
+    lens.quadraticCurveTo(w*1.05,-h*0.3,w*0.72,h*0.42);
+    lens.quadraticCurveTo(w*0.1,h*0.95,-w*0.55,h*0.62);
+    lens.quadraticCurveTo(-w*0.95,h*0.35,-w,1.5);
+    ctx.fillStyle="#f4f8ff"; ctx.fill(lens);
+    ctx.strokeStyle=HERO_INK; ctx.lineWidth=3.6; ctx.lineJoin="round"; ctx.stroke(lens);
+    ctx.restore();
+  }
+  eye(7.2,-2.5,7.6,8.6,-0.32);
+  eye(-6.4,-3.4,5.4,6.8,0.30);
+  ctx.restore();
+}
+/* draw the whole figure; opts: {sil, alpha, grip:"A"|"B"|null,
+   shoot:"A"|"B"|null, flutter} — returns wrist points in canvas space */
+function drawHero(ctx,x,y,scale,rot,pose,opts){
+  opts=opts||{};
+  var sk=heroSkeleton(pose), sil=opts.sil||null;
+  ctx.save();
+  ctx.translate(x,y); ctx.rotate(rot); ctx.scale(scale,scale);
+  if(opts.alpha!=null) ctx.globalAlpha=opts.alpha;
+  var flutter=opts.flutter||0;
+  /* hood lump behind the neck, edge fluttering in the wind */
+  if(!sil){
+    var N=sk.neck, perp=sk.perp, up=sk.up;
+    var h0=[N[0]-perp[0]*9-up[0]*2,N[1]-perp[1]*9-up[1]*2];
+    var h1=[N[0]-perp[0]*(21+flutter*3)-up[0]*-6,N[1]-perp[1]*(21+flutter*3)-up[1]*-6+flutter*4];
+    var h2=[N[0]-perp[0]*13+up[0]*-16,N[1]-perp[1]*13+up[1]*-16+flutter*6];
+    ctx.fillStyle=HERO_BLUE_D; ctx.strokeStyle=HERO_INK; ctx.lineWidth=3.6; ctx.lineJoin="round";
+    ctx.beginPath(); ctx.moveTo(h0[0],h0[1]);
+    ctx.quadraticCurveTo(h1[0],h1[1],h2[0],h2[1]);
+    ctx.quadraticCurveTo(N[0]-perp[0]*6-up[0]*10,N[1]-perp[1]*6-up[1]*10,h0[0],h0[1]);
+    ctx.fill(); ctx.stroke();
+  }
+  function legDraw(leg,blue,blueD,red,rim){
+    heroLimb(ctx,[leg.h,heroMid(leg.h,leg.k),leg.k,heroMid(leg.k,leg.a),leg.a],
+      [20,21.5,14.5,13,9.5],blue,blueD,rim,sil);
+    /* red boot from mid-shin to pointed toe */
+    var bootTop=heroMid(leg.k,leg.a,0.52);
+    heroLimb(ctx,[bootTop,leg.a,heroMid(leg.a,leg.toe,0.55),leg.toe],
+      [12.6,10,8,4.2],red,HERO_RED_D,rim,sil);
+  }
+  function armDraw(arm,red,redD,rim){
+    heroLimb(ctx,[arm.s,heroMid(arm.s,arm.e),arm.e,heroMid(arm.e,arm.w),arm.w],
+      [15,16,11.5,11,8.6],red,redD,rim,sil);
+  }
+  /* far side first, darker for depth */
+  armDraw(sk.armB,HERO_RED_D,"#6d0b20",null);
+  legDraw(sk.legB,HERO_BLUE_D,"#0b1748",HERO_RED_D,null);
+  heroTorso(ctx,sk,sil);
+  legDraw(sk.legA,HERO_BLUE,HERO_BLUE_D,HERO_RED,HERO_RIM_M);
+  heroHead(ctx,sk,sil);
+  armDraw(sk.armA,HERO_RED,HERO_RED_D,HERO_RIM_C);
+  function handKind(which){
+    if(opts.grip===which) return "grip";
+    if(opts.shoot===which) return "thwip";
+    return "open";
+  }
+  heroHand(ctx,sk.armB.w,sk.armB.fa,handKind("B"),HERO_RED_D,sil);
+  heroHand(ctx,sk.armA.w,sk.armA.fa,handKind("A"),HERO_RED,sil);
+  ctx.restore();
+  function toCanvas(pt){
+    var c=Math.cos(rot),s=Math.sin(rot);
+    return [x+(pt[0]*c-pt[1]*s)*scale,y+(pt[0]*s+pt[1]*c)*scale];
+  }
+  return {wristA:toCanvas(sk.armA.w),wristB:toCanvas(sk.armB.w),
+          head:toCanvas(sk.head),pelvis:[x,y]};
+}
+/* web strand from a gripping hand to its anchor: taut at the bottom of
+   the arc, sagging and humming near the ends */
+function heroWeb(ctx,from,anchor,sag,alpha){
+  var mx=(from[0]+anchor[0])/2,my=(from[1]+anchor[1])/2;
+  var dx=anchor[0]-from[0],dy=anchor[1]-from[1],len=Math.hypot(dx,dy)||1;
+  var cx=mx-dy/len*sag,cy=my+dx/len*sag;
+  ctx.save(); ctx.globalAlpha=alpha==null?1:alpha; ctx.lineCap="round";
+  ctx.strokeStyle="rgba(140,200,255,.35)"; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.moveTo(from[0],from[1]);
+  ctx.quadraticCurveTo(cx,cy,anchor[0],anchor[1]); ctx.stroke();
+  ctx.strokeStyle="rgba(246,250,255,.96)"; ctx.lineWidth=2.4;
+  ctx.beginPath(); ctx.moveTo(from[0],from[1]);
+  ctx.quadraticCurveTo(cx,cy,anchor[0],anchor[1]); ctx.stroke();
+  /* splat of threads where the strand meets the fist */
+  ctx.strokeStyle="rgba(246,250,255,.8)"; ctx.lineWidth=1.4;
+  for(var i=0;i<6;i++){
+    var a=Math.atan2(dy,dx)+(i-2.5)*0.34;
+    ctx.beginPath(); ctx.moveTo(from[0],from[1]);
+    ctx.lineTo(from[0]+Math.cos(a)*13,from[1]+Math.sin(a)*13); ctx.stroke();
+  }
+  ctx.restore();
+}
+function heroSpeedLines(ctx,x,y,speed,seed,alpha){
+  if(speed<0.12) return;
+  ctx.save(); ctx.lineCap="round";
+  for(var i=0;i<9;i++){
+    var yy=y-95+i*24+Math.sin(seed*7+i*2.3)*7;
+    var len=(46+((i*37)%50))*speed;
+    var xx=x-52-((i*53)%70)*speed;
+    ctx.strokeStyle="rgba(190,225,255,"+(alpha*(0.16+0.3*speed)*(1-i*0.06))+")";
+    ctx.lineWidth=2.6-(i%3)*0.6;
+    ctx.beginPath(); ctx.moveTo(xx-len,yy); ctx.lineTo(xx,yy+speed*7); ctx.stroke();
+  }
+  ctx.restore();
+}
+/* HERO-END */
+
+/* ending swing-out: same hero, big, mid-arc with afterimages */
+(function(){
+  var c=document.createElement("canvas"); c.width=560; c.height=680;
+  var ctx=c.getContext("2d");
+  var pose=heroPoseAt(0.46);
+  drawHero(ctx,196,404,1.5,-0.30,heroPoseAt(0.385),
+    {sil:"rgba(255,79,216,.5)",alpha:0.34,grip:"A"});
+  drawHero(ctx,228,392,1.5,-0.24,heroPoseAt(0.425),
+    {sil:"rgba(94,225,255,.55)",alpha:0.42,grip:"A"});
+  heroSpeedLines(ctx,262,392,0.95,3,1);
+  var placed=drawHero(ctx,262,384,1.5,-0.17,pose,{grip:"A",flutter:0.7});
+  heroWeb(ctx,placed.wristA,[548,-6],7,1);
+  $("swingSil").innerHTML='<img alt="" src="'+c.toDataURL("image/png")+'">';
+})();
 
 /* ---------- tap feedback: spider-sense ripple + frameless narration ----------
    No panel frames, no pop-up word boxes: a tap sends out thin red/blue
@@ -2054,27 +2402,19 @@ function buildScene(){
     opacity:0.9,fog:false}),-4.6,3.9,-12.5,{ry:0.3,cast:false,recv:false});
   box(winG,0.14,2.6,0.14,std(0x1c1c42,0.55,0.6),-4.6,1.7,-12.6,{cast:false,recv:false});
   anim.billboard=billboard;
-  /* a hero occasionally swings past the window (original silhouette) */
-  var swingTex=makeTex(384,384,function(ctx,w,h){
-    ctx.clearRect(0,0,w,h);
-    ctx.strokeStyle="rgba(240,246,255,.95)";ctx.lineWidth=4;ctx.lineCap="round";
-    ctx.beginPath();ctx.moveTo(w*0.94,0);ctx.lineTo(w*0.56,h*0.44);ctx.stroke();
-    ctx.fillStyle="#07071c";
-    ctx.beginPath();ctx.arc(w*0.52,h*0.5,21,0,7);ctx.fill();           /* head */
-    ctx.save();ctx.translate(w*0.5,h*0.58);ctx.rotate(0.5);
-    ctx.beginPath();ctx.ellipse(0,0,24,52,0,0,7);ctx.fill();ctx.restore(); /* torso */
-    ctx.strokeStyle="#07071c";ctx.lineWidth=21;
-    ctx.beginPath();ctx.moveTo(w*0.53,h*0.55);ctx.lineTo(w*0.56,h*0.44);ctx.stroke(); /* web arm */
-    ctx.beginPath();ctx.moveTo(w*0.48,h*0.6);ctx.lineTo(w*0.33,h*0.72);ctx.stroke();  /* free arm */
-    ctx.lineWidth=24;
-    ctx.beginPath();ctx.moveTo(w*0.46,h*0.68);ctx.lineTo(w*0.3,h*0.86);ctx.stroke();  /* legs */
-    ctx.beginPath();ctx.moveTo(w*0.5,h*0.7);ctx.lineTo(w*0.58,h*0.9);ctx.stroke();
-    ctx.fillStyle="#ff2e4d";
-    ctx.beginPath();ctx.ellipse(w*0.5,h*0.57,13,26,0.5,0,7);ctx.fill(); /* suit flash */
-  });
-  var swinger=plane(winG,1.15,1.15,new THREE.MeshBasicMaterial({map:swingTex,transparent:true,
+  /* a hero swings past the window every so often: articulated figure
+     redrawn per frame on a canvas texture (see drawHero), pendulum arc,
+     keyframed poses, afterimages, web strand to an off-frame anchor */
+  var swingCanvas=document.createElement("canvas");
+  swingCanvas.width=512; swingCanvas.height=512;
+  var swingCtx=swingCanvas.getContext("2d");
+  var swingTex=new THREE.CanvasTexture(swingCanvas);
+  swingTex.colorSpace=THREE.SRGBColorSpace;
+  swingTex.anisotropy=renderer?Math.min(8,renderer.capabilities.getMaxAnisotropy()):4;
+  var swinger=plane(winG,1.85,1.85,new THREE.MeshBasicMaterial({map:swingTex,transparent:true,
     opacity:0,depthWrite:false,fog:false}),-7,3,-6.8,{cast:false,recv:false});
-  swinger.renderOrder=2; anim.swinger=swinger; anim.swingCycle=-1;
+  swinger.renderOrder=2; anim.swinger=swinger;
+  anim.swingCanvas=swingCanvas; anim.swingCtx=swingCtx; anim.swingTex=swingTex;
   function cityPoints(n,color){
     var pos=new Float32Array(n*3);
     for(var i=0;i<n;i++){
@@ -4128,15 +4468,67 @@ function tick(dt,t){
     dp.needsUpdate=true;
     anim.dust.material.opacity=(lampOn?0.3:0.14)*(0.6+dayPhase*0.55);
   }
-  /* a hero swings past the window every so often */
+  /* a hero swings past the window every so often: true pendulum arc
+     (slow at the ends, fastest through the bottom), keyframed poses,
+     afterimages and speed lines; every other pass he flips and
+     switches hands mid-air */
   if(anim.swinger){
-    var swingT=(t%19);
-    if(swingT<3.1&&blindsT>0.4){
-      var sk=swingT/3.1;
-      anim.swinger.position.set(lerp(-6.4,1.6,sk),
-        3.15-Math.sin(sk*Math.PI)*0.85,-6.8);
-      anim.swinger.rotation.z=Math.sin(sk*Math.PI*2)*0.22-0.12;
-      anim.swinger.material.opacity=Math.sin(Math.min(1,sk*1.15)*Math.PI)*0.92;
+    var swingClock=t+13.5, swingT=swingClock%17;
+    var swingCycle=Math.floor(swingClock/17);
+    if(swingT<3.4&&blindsT>0.4&&!reduced){
+      var sk=swingT/3.4;
+      var theta=-1.02*Math.cos(Math.PI*sk);       /* pendulum angle */
+      var speed=Math.sin(Math.PI*sk);             /* 0 at ends, 1 at bottom */
+      anim.swinger.position.set(-2.75+3.3*Math.sin(theta),
+        4.85-3.3*Math.cos(theta),-5.9);
+      anim.swinger.rotation.z=0;
+      anim.swinger.material.opacity=Math.pow(Math.sin(Math.min(1,sk*1.1)*Math.PI),0.55)*0.97;
+      var sctx=anim.swingCtx;
+      sctx.clearRect(0,0,512,512);
+      var flip=(swingCycle%2===1);
+      var flipK=flip?clamp((sk-0.56)/0.30,0,1):0;
+      flipK=flipK*flipK*(3-2*flipK);
+      var rot=-theta*0.82+flipK*Math.PI*2;
+      var grip=sk<(flip?0.58:0.82)?"A":(sk>(flip?0.86:0.84)?"B":null);
+      var shoot=(!grip||sk>0.68&&sk<=0.82)?"B":null;
+      if(grip==="B") shoot=null;
+      var pose=heroPoseAt(sk);
+      pose.armB=[pose.armB[0]+Math.sin(t*9)*0.045*(1-speed),pose.armB[1]];
+      var cx=256,cy=302,tanX=Math.cos(theta),tanY=Math.sin(theta);
+      /* afterimages trailing along the arc, magenta then cyan */
+      [0.085,0.045].forEach(function(back,gi){
+        var gsk=Math.max(0,sk-back);
+        var gth=-1.02*Math.cos(Math.PI*gsk);
+        var gflip=flip?clamp((gsk-0.56)/0.30,0,1):0;
+        gflip=gflip*gflip*(3-2*gflip);
+        drawHero(sctx,cx-tanX*speed*(gi?44:88),cy-tanY*speed*(gi?44:88),
+          1.12,-gth*0.82+gflip*Math.PI*2,heroPoseAt(gsk),
+          {sil:gi?"rgba(94,225,255,.55)":"rgba(255,79,216,.5)",
+           alpha:(gi?0.32:0.21)*Math.min(1,speed*1.6),grip:"A"});
+      });
+      heroSpeedLines(sctx,cx,cy,speed,t,1);
+      var placed=drawHero(sctx,cx,cy,1.12,rot,pose,
+        {grip:grip,shoot:shoot,flutter:speed*(0.6+0.4*Math.sin(t*23))});
+      var sag=(1-speed)*30+Math.sin(t*34)*2.2*speed;
+      function anchorFor(wrist,grow){
+        var ax=wrist[0]+Math.sin(-theta)*470,ay=wrist[1]-Math.cos(-theta)*470;
+        return [lerp(wrist[0],ax,grow),lerp(wrist[1],ay,grow)];
+      }
+      if(grip==="A"){
+        heroWeb(sctx,placed.wristA,anchorFor(placed.wristA,1),sag,1);
+      }else if(grip==="B"){
+        heroWeb(sctx,placed.wristB,anchorFor(placed.wristB,1),sag,1);
+        /* the released strand droops away behind him */
+        var droop=clamp((sk-0.84)/0.16,0,1);
+        heroWeb(sctx,[placed.wristA[0]-droop*70,placed.wristA[1]+droop*46],
+          [placed.wristA[0]-60-droop*120,placed.wristA[1]-190+droop*150],
+          34+droop*40,0.55*(1-droop));
+      }else if(shoot==="B"){
+        /* fresh strand shooting from the new hand toward its anchor */
+        var grow=clamp((sk-(flip?0.78:0.80))/0.07,0,1);
+        if(grow>0) heroWeb(sctx,placed.wristB,anchorFor(placed.wristB,grow),4,0.95);
+      }
+      anim.swingTex.needsUpdate=true;
     }else anim.swinger.material.opacity=0;
   }
   /* keyboard underglow breathing */
